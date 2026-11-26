@@ -487,6 +487,45 @@ func (suite *ConnectionTestSuite) TestQueryWithArgsFailsInExecute() {
 	suite.Nil(rows)
 }
 
+func (suite *ConnectionTestSuite) TestQueryNoArgsFailsWithEmptyResult() {
+	suite.websocketMock.SimulateOKResponse(
+		types.SqlCommand{Command: types.Command{Command: "execute"}, SQLText: "query", Attributes: types.Attributes{}},
+		types.SqlQueriesResponse{NumResults: 0})
+	rows, err := suite.createOpenConnection().query(context.Background(), "query", []driver.Value{})
+	suite.ErrorIs(err, errors.ErrMalformedData)
+	suite.Nil(rows)
+}
+
+func (suite *ConnectionTestSuite) TestQueryWithArgsFailsWithEmptyResult() {
+	suite.websocketMock.SimulateOKResponse(
+		types.SqlCommand{
+			Command:    types.Command{Command: "createPreparedStatement"},
+			SQLText:    "query",
+			Attributes: types.Attributes{},
+		},
+		types.CreatePreparedStatementResponse{
+			ParameterData: types.ParameterData{Columns: []types.SqlQueryColumn{{Name: "col", DataType: types.SqlQueryColumnType{Type: "type"}}}}})
+	suite.websocketMock.SimulateOKResponse(
+		types.ExecutePreparedStatementCommand{Command: types.Command{Command: "executePreparedStatement"},
+			StatementHandle: 0, NumColumns: 1, NumRows: 1,
+			Columns: []types.SqlQueryColumn{{Name: "col", DataType: types.SqlQueryColumnType{Type: "type"}}},
+			Data:    [][]interface{}{{"value"}},
+		},
+		types.SqlQueriesResponse{NumResults: 0})
+
+	rows, err := suite.createOpenConnection().query(context.Background(), "query", []driver.Value{"value"})
+	suite.ErrorIs(err, errors.ErrMalformedData)
+	suite.Nil(rows)
+}
+
+func (suite *ConnectionTestSuite) TestStatementQueryFailsWithEmptyResult() {
+	suite.websocketMock.SimulateOKResponseOnAnyMessage(types.SqlQueriesResponse{NumResults: 0})
+	stmt := NewStatement(suite.createOpenConnection(), &types.CreatePreparedStatementResponse{})
+	rows, err := stmt.Query([]driver.Value{})
+	suite.ErrorIs(err, errors.ErrMalformedData)
+	suite.Nil(rows)
+}
+
 func (suite *ConnectionTestSuite) TestPasswordLoginFailsInitialRequest() {
 	suite.websocketMock.SimulateErrorResponse(types.LoginCommand{Command: types.Command{Command: "login"}, ProtocolVersion: 42},
 		mockException)
